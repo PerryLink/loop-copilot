@@ -1,0 +1,269 @@
+{
+  "name": "loop-copilot",
+  "version": "0.1.0",
+  "description": "目标驱动的全自动开发闭环系统 —— 设定一个目标，自动完成设计→实施→测试→验证的全闭环。基于 GitHub Copilot SDK v1.0.0 的 SessionHooks 拦截架构。",
+  "author": "loop-copilot contributors",
+  "license": "Apache-2.0",
+  "keywords": [
+    "copilot",
+    "claude-code",
+    "autonomous",
+    "development-loop",
+    "agent",
+    "session-hooks",
+    "state-machine"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/example/loop-copilot"
+  },
+  "homepage": "https://github.com/example/loop-copilot#readme",
+  "bugs": {
+    "url": "https://github.com/example/loop-copilot/issues"
+  },
+  "engines": {
+    "bun": ">=1.0.0",
+    "node": ">=20.0.0"
+  },
+  "os": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "copilot": {
+    "$schema": "https://raw.githubusercontent.com/github/copilot-sdk/main/schemas/plugin.schema.json",
+    "sdkVersion": "~1.0.0",
+    "type": "session-hooks",
+    "entry": "./dist/index.js",
+    "hooks": {
+      "sessionStart": {
+        "source": "./dist/hooks/session-start.js",
+        "description": "SessionStart Hook —— CLAUDE.md 分层注入 + state 恢复。在每次 Copilot 会话开始时注入系统上下文。",
+        "config": {
+          "maxSystemTokens": 4000,
+          "maxInitialTokens": 2000,
+          "injectLayer0": true,
+          "injectLayer2": true,
+          "restoreContextSummary": true
+        }
+      },
+      "preToolUse": {
+        "source": "./dist/hooks/pre-tool-use.js",
+        "description": "PreToolUse Hook —— G1-G6 三元决策矩阵 (allow/deny/ask) + modifiedArgs + additionalContext。在每次工具调用前执行安全决策。",
+        "config": {
+          "decisionMatrix": "G1-G6",
+          "supportModifiedArgs": true,
+          "supportAdditionalContext": true,
+          "maxAdditionalContextTokens": 4096,
+          "protectedPaths": [
+            "gate_state.json",
+            ".state_lock",
+            ".gate_lock",
+            "state.json.bak",
+            "state.json.tmp"
+          ],
+          "dangerousCommands": [
+            "rm -rf /",
+            "rm -rf /*",
+            "git push --force origin main",
+            "git push --force origin master",
+            "chmod -R 777 /",
+            "dd if=/dev/zero",
+            "mkfs."
+          ]
+        }
+      },
+      "postToolUse": {
+        "source": "./dist/hooks/post-tool-use.js",
+        "description": "PostToolUse Hook —— 事后审计 (计数器/越权检测/模式感知日志)。在每次工具调用完成后追加审计日志。",
+        "config": {
+          "auditLogPath": ".copilot/loop-copilot/runs.log",
+          "tokenPatterns": [
+            "ghp_[A-Za-z0-9_]{36,}",
+            "github_pat_[A-Za-z0-9_]{50,}",
+            "sk-[A-Za-z0-9]{32,}",
+            "sk-ant-[A-Za-z0-9_-]{50,}"
+          ],
+          "fileChangeWarnings": {
+            "L1": 10,
+            "L2": 30,
+            "L3": 100
+          }
+        }
+      },
+      "sessionEnd": {
+        "source": "./dist/hooks/session-end.js",
+        "description": "SessionEnd Hook —— 六层级联硬验证闸门 (G6)。Default-FAIL 合约最后防线。",
+        "config": {
+          "g6Layers": {
+            "G1": "终止标志完整性",
+            "G2": "问题清零",
+            "G3": "收敛达标",
+            "G4": "验证证据",
+            "G5": "级联依赖完整性",
+            "G6": "交叉验证一致性"
+          },
+          "skipLayersL3": ["G4", "G6"],
+          "convergenceRounds": 2,
+          "maxCycles": 5,
+          "defaultFailContract": true
+        }
+      }
+    },
+    "commands": {
+      "loop-copilot": {
+        "bin": "./dist/index.js",
+        "description": "loop-copilot CLI —— 目标驱动的全自动开发闭环系统",
+        "subcommands": {
+          "start": {
+            "description": "启动全自动开发闭环",
+            "arguments": "<目标>",
+            "options": {
+              "--safe": "L1 安全模式（每次关键操作需确认）",
+              "--unsafe": "L3 无限制模式（仅灾难性操作拦截）",
+              "--part1": "仅执行 Part 1 设计气泡",
+              "--max-cycles": "最大循环轮次（默认 5）",
+              "--flat-mode": "全量上下文注入（诊断用途）"
+            }
+          },
+          "init": {
+            "description": "初始化项目配置 (.copilot/loop-copilot/)"
+          },
+          "status": {
+            "description": "查看当前 loop 状态"
+          },
+          "doctor": {
+            "description": "环境诊断 (SDK 版本/认证/特性开关)"
+          },
+          "resume": {
+            "description": "从中断的 state.json 恢复执行"
+          }
+        }
+      }
+    },
+    "featureFlags": {
+      "COPILOT_EXP_COPILOT_CLI_SESSION_BASED_SUBAGENTS": {
+        "description": "启用 sub-agent 并行执行能力",
+        "default": false,
+        "required": true,
+        "note": "Bug #1097 修复依赖 PR #1290 合并。不设置此标志时 sub-agent 并行不可用，降级为单 agent 模式。"
+      }
+    },
+    "safetyModes": {
+      "L1": {
+        "name": "safe",
+        "description": "每次关键操作暂停确认，最严格的保护。PreToolUse 对所有 Write/Edit/Bash 进行 G1-G6 全校验。",
+        "decisionMatrix": "G1-G6 全部校验",
+        "fileChangeWarnThreshold": 10
+      },
+      "L2": {
+        "name": "auto",
+        "description": "默认模式，仅灾难性操作拦截。PreToolUse 放行多数操作，PostToolUse 记录日志。",
+        "decisionMatrix": "G1-G6 全部校验",
+        "fileChangeWarnThreshold": 30
+      },
+      "L3": {
+        "name": "unsafe",
+        "description": "仅灾难性操作拦截，最大自动化。仅 rm -rf /、force push main、令牌泄露三场景拦截。",
+        "decisionMatrix": "G1 + G4 灾难 + G5 最小校验",
+        "fileChangeWarnThreshold": 100
+      }
+    },
+    "stateFiles": {
+      "stateJson": {
+        "path": ".copilot/loop-copilot/state.json",
+        "description": "文件状态机核心。记录 phase/cycle/issues/termination。Agent 每轮退出前原子写入。",
+        "lock": ".state_lock",
+        "backup": "state.json.bak",
+        "temp": "state.json.tmp"
+      },
+      "gateStateJson": {
+        "path": ".copilot/loop-copilot/gate_state.json",
+        "description": "闸门状态。仅 SessionHooks/Watchdog 可写，Agent 不可写。",
+        "lock": ".gate_lock",
+        "backup": "gate_state.json.bak",
+        "temp": "gate_state.json.tmp"
+      }
+    },
+    "CLAUDE_MD": {
+      "layeredInjection": true,
+      "tokenSavings": "~82%",
+      "layers": {
+        "0": {
+          "file": "claude_layers/layer0_skeleton.md",
+          "description": "骨架指令——角色定义、全局铁律、SAP 规范",
+          "loadOn": "SessionStart",
+          "tokenBudget": 500
+        },
+        "1": {
+          "directory": "claude_layers/layer1_phases/",
+          "description": "阶段指令片段——按 phase 动态注入",
+          "loadOn": "PreToolUse (phase change)",
+          "tokenBudget": 70
+        },
+        "2": {
+          "directory": "claude_layers/layer2_safety/",
+          "description": "安全策略——按 mode 注入 (L1/L2/L3)",
+          "loadOn": "SessionStart",
+          "tokenBudget": 100
+        }
+      }
+    },
+    "modelAdapter": {
+      "detectionPriority": [
+        "platform-config.json model.override",
+        "LOOP_COPILOT_MODEL_OVERRIDE env var",
+        "runtime probe prompt"
+      ],
+      "supportedModels": ["claude", "gpt", "gemini"],
+      "fallback": "generic"
+    },
+    "watchdog": {
+      "enabled": true,
+      "checkIntervalMs": 5000,
+      "checks": {
+        "CHECK-1": "Hook 心跳存活 (60s 阈值)",
+        "CHECK-2": "gate_state.json mtime (120s 阈值)",
+        "CHECK-3": "Copilot 进程存活",
+        "CHECK-4": "deny 风暴 (consecutive_deny > 20)",
+        "CHECK-5": "会话超时 (30min)",
+        "CHECK-6": "文件变更速率 (60s 内 > 50)"
+      }
+    },
+    "testSuites": {
+      "totalTests": 97,
+      "categories": {
+        "sessionStart": { "count": 11, "file": "tests/test-session-start.test.ts" },
+        "preToolUse": { "count": 10, "file": "tests/test-pre-tool-use.test.ts" },
+        "sessionEnd": { "count": 15, "file": "tests/test-session-end.test.ts" },
+        "postToolUse": { "count": 29, "file": "src/hooks/__tests__/post-tool-use.test.ts" },
+        "integration": { "count": 20, "directory": "test/integration/" },
+        "e2e": { "count": 12, "directory": "test/e2e/" }
+      }
+    }
+  },
+  "build": {
+    "tool": "bun",
+    "command": "bun run build.ts",
+    "entrypoints": {
+      "cli": "src/index.ts",
+      "hooks": "src/hooks/*.ts"
+    },
+    "targets": ["bun-darwin-x64", "bun-linux-x64", "bun-windows-x64"],
+    "minify": true,
+    "sourcemap": true
+  },
+  "scripts": {
+    "build": "bun run build.ts",
+    "test": "bun test",
+    "dev": "bun --watch src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@github/copilot-sdk": "~1.0.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.5.0"
+  }
+}
