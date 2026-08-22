@@ -1,4 +1,5 @@
 # loop-copilot — Goal-Driven Autonomous Dev Loop for GitHub Copilot
+[![Gitee](https://img.shields.io/badge/Gitee-mirror-c71d23?logo=gitee)](https://gitee.com/perrylink/loop-copilot)
 
 [![Version](https://img.shields.io/badge/version-0.1.0-blue)](https://github.com/PerryLink/loop-copilot)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
