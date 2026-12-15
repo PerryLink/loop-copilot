@@ -17,6 +17,8 @@
 
 **loop-copilot extends GitHub Copilot Chat into a fully autonomous, end-to-end development loop using the Copilot SDK SessionHooks extension system.**
 
+> **Status (2026-12-15): prototype.** The `start` loop is implemented and its unit tests pass. `resume` is still a placeholder and the repository's tests do not cover a live Copilot SDK session.
+
 ## Features
 
 - Full closed-loop workflow — design bubble (brainstorm -> research -> plan) + implementation bubble (plan -> task -> code -> review -> test -> verify)
@@ -84,6 +86,8 @@ Copyright 2026 Perry Link
 > 设定一个自然语言目标，自动完成 设计 → 实施 → 测试 → 验证 的完整闭环 —— 面向 1 亿+ GitHub 开发者，无需切换工具链。
 
 **loop-copilot 将 GitHub Copilot Chat 的交互模式扩展为全自动的端到端开发闭环，基于 Copilot SDK SessionHooks 扩展系统。**
+
+> **状态（2026-12-15）：原型。** `start` 循环已实现并通过单元测试；`resume` 仍是占位，仓库测试未覆盖真实 Copilot SDK 会话。
 
 ## 特性
 
