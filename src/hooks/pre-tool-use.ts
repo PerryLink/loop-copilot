@@ -26,7 +26,7 @@
  */
 
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "fs";
-import { join } from "path";
+import { join, posix } from "path";
 import type {
   PreToolUseInput,
   PreToolUseResult,
@@ -64,10 +64,6 @@ const PROTECTED_PATHS = [
 
 /** 灾难性命令模式——任何安全模式下都 deny */
 const CATASTROPHIC_PATTERNS: RegExp[] = [
-  /rm\s+-rf\s+\//i,
-  /rm\s+-rf\s+\/\*/i,
-  /rm\s+-rf\s+\~\//i,
-  /rm\s+-rf\s+\/home\//i,
   /chmod\s+-R\s+777\s+\//i,
   /dd\s+if=\/dev\/zero/i,
   /mkfs\./i,
@@ -78,6 +74,216 @@ const CATASTROPHIC_PATTERNS: RegExp[] = [
   /curl.*\|\s*(ba)?sh/i,
   /wget.*-O\s*-\s*\|/i,
 ];
+
+// ================================================================
+// 灾难性 rm 命令解析（不依赖参数顺序）
+// ================================================================
+
+/** 可能出现在真实命令前的包装命令 */
+const COMMAND_WRAPPERS = new Set(["sudo", "command", "env", "nohup", "time", "exec"]);
+
+/** sudo 中需要跟一个值的选项 */
+const SUDO_VALUE_FLAGS = new Set(["-u", "-g", "-p", "-C", "-h", "-T", "-R", "-U"]);
+
+/** 明确属于灾难性删除目标（家目录/系统目录/根）的路径前缀 */
+const CATASTROPHIC_SYSTEM_PREFIXES = [
+  "/", // 根
+  "/home",
+  "/Users",
+  "/root",
+  "/etc",
+  "/usr",
+  "/bin",
+  "/sbin",
+  "/lib",
+  "/lib64",
+  "/boot",
+  "/var",
+  "/dev",
+];
+
+/**
+ * 将命令拆成 shell 词（只处理单/双引号、反斜杠与分隔符，足够识别 rm 参数）。
+ * 返回的 token 中 `;`、`|`、`&` 作为命令段分隔符单独出现。
+ */
+function tokenizeShell(command: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+
+  const flush = () => {
+    if (current) {
+      tokens.push(current);
+      current = "";
+    }
+  };
+
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    if (quote) {
+      if (ch === quote) {
+        quote = null;
+      } else if (quote === '"' && ch === "\\" && i + 1 < command.length) {
+        current += command[++i]!;
+      } else {
+        current += ch;
+      }
+      continue;
+    }
+
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < command.length) {
+      current += command[++i]!;
+      continue;
+    }
+    if (/\s/.test(ch) || ch === ";" || ch === "|" || ch === "&" || ch === "\n") {
+      flush();
+      if (ch === ";" || ch === "\n") tokens.push(";");
+      else if (ch === "|") tokens.push("|");
+      else if (ch === "&") tokens.push("&");
+      continue;
+    }
+
+    current += ch;
+  }
+  flush();
+  return tokens;
+}
+
+/** 把命令按 `;`、`&&`、`||`、`|`、换行 拆成独立命令段 */
+function splitCommandSegments(tokens: string[]): string[][] {
+  const segments: string[][] = [];
+  let current: string[] = [];
+  for (const token of tokens) {
+    if (token === ";" || token === "|" || token === "&") {
+      if (current.length > 0) segments.push(current);
+      current = [];
+    } else {
+      current.push(token);
+    }
+  }
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
+/** 规范化 rm 目标路径，折叠 `/./`、`..` 与多余斜杠 */
+function normalizeRmTarget(target: string): string {
+  let s = target.trim();
+  if (!s) return s;
+  if (s.startsWith("/")) {
+    s = posix.normalize(s);
+    if (s.length > 1) s = s.replace(/\/+$/, "");
+    return s;
+  }
+  return s.replace(/\/+$/, "");
+}
+
+/** 判断 rm 目标是否属于灾难性目标（根/家目录/系统目录及其子路径） */
+function isCatastrophicRmTarget(target: string): boolean {
+  const t = normalizeRmTarget(target);
+  if (!t) return false;
+
+  // 家目录变量与 ~ 形式
+  if (
+    t === "~" ||
+    t === "~/*" ||
+    t.startsWith("~/") ||
+    t === "$HOME" ||
+    t === "${HOME}" ||
+    t === "$HOME/*" ||
+    t === "${HOME}/*" ||
+    t.startsWith("$HOME/") ||
+    t.startsWith("${HOME}/")
+  ) {
+    return true;
+  }
+
+  // 根目录 / 根通配
+  if (t === "/" || t === "/*") return true;
+
+  // 家目录与系统目录（含其子路径）
+  for (const prefix of CATASTROPHIC_SYSTEM_PREFIXES) {
+    if (prefix === "/") continue;
+    if (t === prefix || t.startsWith(prefix + "/")) return true;
+  }
+  return false;
+}
+
+/** 解析一个命令段是否为灾难性 rm 调用（支持 -fr/-r -f/--recursive --force/任意顺序） */
+function isCatastrophicRmSegment(tokens: string[]): boolean {
+  let i = 0;
+
+  // 跳过 sudo/env/变量赋值等前缀
+  while (i < tokens.length) {
+    const token = tokens[i]!;
+    if (COMMAND_WRAPPERS.has(token)) {
+      const wrapper = token;
+      i++;
+      while (i < tokens.length && tokens[i]!.startsWith("-")) {
+        const flag = tokens[i]!;
+        i++;
+        if (wrapper === "sudo" && SUDO_VALUE_FLAGS.has(flag) && i < tokens.length) i++;
+      }
+      // env 后的 VAR=VALUE
+      while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i]!)) i++;
+      continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+
+  if (i >= tokens.length) return false;
+  const commandToken = tokens[i]!;
+  if (commandToken.split("/").pop() !== "rm") return false;
+  i++;
+
+  let recursive = false;
+  let force = false;
+  let afterDoubleDash = false;
+  const targets: string[] = [];
+
+  for (; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (!afterDoubleDash && token === "--") {
+      afterDoubleDash = true;
+      continue;
+    }
+    if (!afterDoubleDash && token.startsWith("--")) {
+      const option = token.split("=")[0];
+      if (option === "--recursive") recursive = true;
+      else if (option === "--force") force = true;
+      continue;
+    }
+    if (!afterDoubleDash && token.startsWith("-") && token.length > 1) {
+      for (const flag of token.slice(1)) {
+        if (flag === "r" || flag === "R") recursive = true;
+        if (flag === "f" || flag === "F") force = true;
+      }
+      continue;
+    }
+    targets.push(token);
+  }
+
+  if (!recursive || !force) return false;
+  return targets.some(isCatastrophicRmTarget);
+}
+
+/**
+ * 检测命令（可含 `;`/`&&`/`||`/`|` 链）中是否包含灾难性 rm。
+ * 不依赖参数顺序，覆盖 rm -fr /、rm -r -f /、rm --recursive --force / 等变体。
+ */
+export function isCatastrophicRmCommand(command: string): boolean {
+  for (const segment of splitCommandSegments(tokenizeShell(command))) {
+    if (isCatastrophicRmSegment(segment)) return true;
+  }
+  return false;
+}
 
 /** 不可逆操作——L1/L2 deny，L3 allow */
 const IRREVERSIBLE_PATTERNS: RegExp[] = [
@@ -305,6 +511,14 @@ function checkG4_DangerousOperations(
         `G4 灾难性操作拦截：命令 "${command}" 匹配危险模式。此命令可能造成不可逆的系统级破坏。`
       );
     }
+  }
+
+  // 解析参数集合，覆盖 rm -fr /、rm -r -f /、rm --recursive --force / 等参数顺序变体
+  if (isCatastrophicRmCommand(command)) {
+    return createDeny(
+      input,
+      `G4 灾难性操作拦截：命令 "${command}" 是删除根/家目录/系统目录的 rm 命令。此命令可能造成不可逆的系统级破坏。`
+    );
   }
 
   // ── 不可逆操作：L1/L2 deny, L3 allow ──

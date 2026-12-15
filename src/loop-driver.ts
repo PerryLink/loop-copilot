@@ -104,6 +104,7 @@ export class LoopDriver {
     this.stateMachine = new StateMachine({
       dataRoot: config.dataRoot,
       maxCycles: config.maxCycles,
+      convergenceRounds: 2,
     });
     this.logger = Logger.getInstance({ logDir: config.dataRoot });
     this.hookRegistry = new SessionHooksRegistry();
@@ -479,7 +480,7 @@ export class LoopDriver {
   private updateStateFromSAP(sap: SAPState | null): void {
     const state = this.currentState!;
 
-    if (!sap || (sap as Record<string, unknown>).error) {
+    if (!sap) {
       // SAP 解析失败 → 标记为异常轮次
       this.logger.warn("SAP 解析失败，保持当前状态");
       return;
@@ -500,8 +501,8 @@ export class LoopDriver {
 
     // 更新终止状态
     const sapTerm = evalSAPTermination(sap);
-    if (sapTerm !== "running" && sapTerm !== state.termination.status) {
-      this.logger.info(`Agent 报告终止: ${sapTerm}`);
+    if (sapTerm.canTerminate) {
+      this.logger.info(`Agent 报告终止条件已满足: ${sapTerm.reason}`);
     }
   }
 

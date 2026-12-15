@@ -131,6 +131,12 @@ export interface LoopState {
     convergence_counter: number;
     /** 验证通过计数（part_2_8 通过次数） */
     verification_pass_count: number;
+    /** 最近一次写入 state.json 的时间（由 StateMachine.writeState 维护） */
+    updated_at?: string;
+    /** 首次初始化时间（由 StateMachine.initialize 维护） */
+    started_at?: string;
+    /** 上一次执行的 phase（由 LoopDriver 维护，用于上下文注入） */
+    last_phase?: Phase;
   };
   issues: {
     active: {
@@ -167,6 +173,16 @@ export const DEFAULT_LOOP_STATE: LoopState = {
   user_goal: "",
   safety_mode: "L2",
 };
+
+/**
+ * 创建 DEFAULT_LOOP_STATE 的深拷贝。
+ *
+ * 默认状态是模板，绝不能把嵌套对象/数组引用直接交给调用方，
+ * 否则多个 StateMachine 实例或多次 readState() 会共享并互相污染状态。
+ */
+export function createDefaultLoopState(): LoopState {
+  return structuredClone(DEFAULT_LOOP_STATE);
+}
 
 // ================================================================
 // GateState —— 闸门状态（仅 SessionHooks/Watchdog 可写）

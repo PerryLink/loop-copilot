@@ -20,7 +20,7 @@
 ## Features
 
 - Full closed-loop workflow — design bubble (brainstorm -> research -> plan) + implementation bubble (plan -> task -> code -> review -> test -> verify)
-- Bun-compiled CLI binary — single-file executable, cross-platform, zero npm dependencies at runtime
+- Bun-compiled CLI — `bun run build` emits `dist/index.js` plus `dist/watchdog.js` (bundled JS, run with Bun; cross-platform)
 - Copilot SDK SessionHooks integration — PreToolUse allow/deny/ask decision matrix with modifiedArgs and additionalContext
 - P0/P1/P2 issue routing — automatic fallback: redesign (P0), fix-at-design-or-impl level (P1), patch (P2)
 - convergence_counter with fast-path early termination — CR >= 2 with no new issues triggers early exit
@@ -34,11 +34,11 @@
 git clone https://github.com/PerryLink/loop-copilot.git
 cd loop-copilot
 bun install
-bun run src/index.ts
+bun run src/index.ts start "Write a Python CLI weather tool"
 
-# Or build standalone binary
-bun build --compile --target=bun src/index.ts --outfile loop-copilot
-./loop-copilot --goal "Write a Python CLI weather tool"
+# Or build the bundled CLI (index.js + watchdog.js)
+bun run build
+bun dist/index.js start "Write a Python CLI weather tool"
 ```
 
 Requirements: Bun >= 1.0.0, GitHub Copilot extension installed in your editor, Copilot API access token.
@@ -88,7 +88,7 @@ Copyright 2026 Perry Link
 ## 特性
 
 - **完整闭环工作流** —— 设计气泡（头脑风暴 → 调研 → 方案）+ 实施气泡（计划 → 任务 → 编码 → 审查 → 测试 → 验证）
-- **Bun 编译 CLI 二进制** —— 单文件可执行，跨平台，运行时零 npm 依赖
+- **Bun 编译 CLI** —— `bun run build` 输出 `dist/index.js` 与 `dist/watchdog.js`（Bun 运行的打包 JS，跨平台）
 - **Copilot SDK SessionHooks 集成** —— PreToolUse allow/deny/ask 决策矩阵，支持 modifiedArgs 和 additionalContext
 - **P0/P1/P2 问题路由** —— 自动回退：重新设计（P0）、在设计或实施阶段修复（P1）、打补丁（P2）
 - **收敛计数器 + 快速通道提前终止** —— CR >= 2 且无新问题时触发提前退出
@@ -102,11 +102,11 @@ Copyright 2026 Perry Link
 git clone https://github.com/PerryLink/loop-copilot.git
 cd loop-copilot
 bun install
-bun run src/index.ts
+bun run src/index.ts start "Write a Python CLI weather tool"
 
-# 或构建独立二进制文件
-bun build --compile --target=bun src/index.ts --outfile loop-copilot
-./loop-copilot --goal "Write a Python CLI weather tool"
+# 或构建打包后的 CLI（index.js + watchdog.js）
+bun run build
+bun dist/index.js start "Write a Python CLI weather tool"
 ```
 
 依赖要求：Bun >= 1.0.0，编辑器中安装 GitHub Copilot 扩展，Copilot API 访问令牌。

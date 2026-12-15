@@ -24,7 +24,7 @@ import {
   type TerminationStatus,
   type SafetyMode,
   PhaseEnum,
-  DEFAULT_LOOP_STATE,
+  createDefaultLoopState,
 } from "./types.js";
 import {
   acquireLock,
@@ -55,6 +55,13 @@ const PHASE_SEQUENCE: Phase[] = [
 const PHASE_INDEX: Map<Phase, number> = new Map(
   PHASE_SEQUENCE.map((p, i) => [p, i]),
 );
+
+/** Severity（"P0"）到 issues.active 键（"p0"）的映射 */
+const SEVERITY_KEY: Record<Severity, "p0" | "p1" | "p2"> = {
+  P0: "p0",
+  P1: "p1",
+  P2: "p2",
+};
 
 // ===== 状态机配置 =====
 
@@ -94,7 +101,7 @@ export class StateMachine {
   readState(): LoopState {
     const statePath = join(this.dataRoot, "state.json");
     if (!existsSync(statePath)) {
-      return { ...DEFAULT_LOOP_STATE };
+      return createDefaultLoopState();
     }
 
     const raw = readFileSync(statePath, "utf-8");
@@ -171,19 +178,23 @@ export class StateMachine {
 
   /** 添加 issue 并重置收敛计数器 */
   addIssue(state: LoopState, issue: Issue): LoopState {
-    state.issues.active[issue.severity].push(issue);
+    const key = SEVERITY_KEY[issue.severity];
+    if (!key) {
+      throw new Error(`未知 issue 严重度: ${String(issue.severity)}`);
+    }
+    state.issues.active[key].push(issue);
     state.progress.convergence_counter = 0; // reset on new issue
     return state;
   }
 
   /** 将 issue 标记为已解决 */
   resolveIssue(state: LoopState, issueId: string): LoopState {
-    for (const sev of ["p0", "p1", "p2"] as Severity[]) {
-      const idx = state.issues.active[sev].findIndex(
+    for (const key of ["p0", "p1", "p2"] as const) {
+      const idx = state.issues.active[key].findIndex(
         (i) => i.created_at === issueId,
       );
       if (idx !== -1) {
-        const [resolved] = state.issues.active[sev].splice(idx, 1);
+        const [resolved] = state.issues.active[key].splice(idx, 1);
         if (resolved) {
           state.issues.resolved.push(resolved);
         }
@@ -319,15 +330,10 @@ export class StateMachine {
    * 为新目标初始化 state.json
    */
   initialize(goal: string, safetyMode: SafetyMode): LoopState {
-    const state: LoopState = {
-      ...DEFAULT_LOOP_STATE,
-      user_goal: goal,
-      safety_mode: safetyMode,
-      progress: {
-        ...DEFAULT_LOOP_STATE.progress,
-        started_at: new Date().toISOString(),
-      },
-    };
+    const state = createDefaultLoopState();
+    state.user_goal = goal;
+    state.safety_mode = safetyMode;
+    state.progress.started_at = new Date().toISOString();
     this.writeState(state);
     return state;
   }
@@ -343,7 +349,7 @@ export class StateMachine {
 
   /** 将解析结果与默认值合并，补充缺失字段 */
   private mergeDefaults(parsed: Partial<LoopState>): LoopState {
-    const defaults = DEFAULT_LOOP_STATE;
+    const defaults = createDefaultLoopState();
     return {
       progress: { ...defaults.progress, ...parsed.progress },
       issues: {

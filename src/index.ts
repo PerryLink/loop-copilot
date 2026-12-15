@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 /**
  * loop-copilot CLI 入口 —— 最小骨架
  * ===================================
@@ -48,17 +49,15 @@ const DEFAULT_MAX_CYCLES = 5;
  * @param args - process.argv.slice(2)
  * @returns 解析后的选项
  */
-function parseCLIArgs(args: string[]): CLIOptions {
-  const command: CLICommand = (
-    ["start", "init", "status", "doctor", "resume"].includes(args[0] ?? "")
-      ? args[0]
-      : args.length === 0
-        ? "start"
-        : "start"
-  ) as CLICommand;
-
-  // goal: 第一个非 flag 的位置参数（start 命令的第 2 个 arg）
-  const goal = args.find((a) => !a.startsWith("--"));
+export function parseCLIArgs(args: string[]): CLIOptions {
+  const commands = ["start", "init", "status", "doctor", "resume"];
+  const hasCommand = args.length > 0 && commands.includes(args[0] ?? "");
+  const command: CLICommand = (hasCommand ? args[0] : "start") as CLICommand;
+  const positional = (hasCommand ? args.slice(1) : args)
+    .filter((a) => !a.startsWith("--"));
+  // goal: 第一个非 flag 的位置参数。
+  // 同时兼容 `start "<goal>"`、`--goal "<goal>"` 与裸 `"<goal>"`。
+  const goal = positional.length > 0 ? positional.join(" ") : undefined;
 
   // flags
   const safe = args.includes("--safe");
@@ -74,13 +73,26 @@ function parseCLIArgs(args: string[]): CLIOptions {
 
   return {
     command,
-    goal: goal && goal !== command ? goal : undefined,
+    goal,
     safe,
     unsafe,
     maxCycles: Number.isNaN(maxCycles) ? DEFAULT_MAX_CYCLES : maxCycles,
     part1Only,
     flatMode,
   };
+}
+
+/**
+ * 解析 Watchdog 入口文件。
+ * 源码模式使用 src/watchdog.ts，构建产物使用 dist/watchdog.js。
+ * 找不到时返回 null（调用方必须告警，不能静默跳过）。
+ */
+export function resolveWatchdogEntry(runtimeDir: string): string | null {
+  return (
+    [join(runtimeDir, "watchdog.js"), join(runtimeDir, "watchdog.ts")].find(
+      (candidate) => existsSync(candidate),
+    ) ?? null
+  );
 }
 
 // ================================================================
@@ -106,7 +118,7 @@ function printHelp(): void {
   init            初始化项目配置（.copilot/loop-copilot/）
   status          查看当前 loop 状态
   doctor          环境诊断（SDK 版本/认证/特性开关）
-  resume          从中断的 state.json 恢复执行
+  resume          从中断的 state.json 恢复执行（尚未实现，仅打印提示）
 
 选项:
   --safe          L1 安全模式（每次关键操作需确认）
@@ -360,19 +372,31 @@ async function cmdStart(opts: CLIOptions): Promise<void> {
   console.log("正在启动开发闭环...\n");
 
   // 启动 Watchdog 守护子进程
-  let watchdogProc: ReturnType<typeof Bun.spawn> | null = null;
+  const spawnWatchdog = (entry: string, root: string) =>
+    Bun.spawn(["bun", "run", entry, root], {
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+  type WatchdogProcess = ReturnType<typeof spawnWatchdog>;
+  let watchdogProc: WatchdogProcess | null = null;
   let finalState: LoopState;
   try {
-    const watchdogEntry = join(import.meta.dirname || __dirname, "watchdog.js");
-    if (existsSync(watchdogEntry)) {
-      watchdogProc = Bun.spawn(["bun", "run", watchdogEntry, dataRoot], {
-        stdio: ["ignore", "inherit", "inherit"],
-      });
+    const runtimeDir = import.meta.dirname || __dirname;
+    // 源码模式（src/index.ts）与构建产物（dist/index.js）分别对应
+    // watchdog.ts / watchdog.js；绝不能静默跳过。
+    const watchdogEntry = resolveWatchdogEntry(runtimeDir);
+    if (watchdogEntry) {
+      const proc = spawnWatchdog(watchdogEntry, dataRoot);
+      watchdogProc = proc;
       if (process.env.LOOP_COPILOT_LOG_LEVEL === "debug") {
         console.error(
-          `[loop-copilot] Watchdog 子进程已启动 (PID ${watchdogProc.pid})`
+          `[loop-copilot] Watchdog 子进程已启动 (PID ${proc.pid})`
         );
       }
+    } else {
+      console.error(
+        `[loop-copilot] 警告: 未找到 Watchdog 入口 (${join(runtimeDir, "watchdog.js")} / watchdog.ts)，` +
+          `安全监控本次不会启动。`
+      );
     }
     finalState = await driver.run();
   } finally {
@@ -464,8 +488,10 @@ async function main(): Promise<void> {
   }
 }
 
-// 运行
-main().catch((err) => {
-  console.error("loop-copilot 错误:", err instanceof Error ? err.message : String(err));
-  process.exit(1);
-});
+// 运行（仅作为入口执行时；被测试 import 时不自动启动 CLI）
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error("loop-copilot 错误:", err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  });
+}

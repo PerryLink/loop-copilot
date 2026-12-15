@@ -5,7 +5,7 @@
  * 通过临时目录 mock gate_state.json 进行单元级验证。
  */
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync } from "fs";
+import { mkdirSync, writeFileSync, rmSync, existsSync, readFileSync, utimesSync } from "fs";
 import { join } from "path";
 import type { GateState } from "../src/types";
 import { DEFAULT_GATE_STATE } from "../src/types";
@@ -69,6 +69,7 @@ describe("Watchdog CHECK-1: Hook heartbeat", () => {
         last_check_at: "",
         last_check_result: "ok",
       },
+      last_session_hook_at: new Date(Date.now() - 10_000).toISOString(),
     });
     const result = watchdogModule.checkHeartbeat(tmpDir);
     expect(result.status).toBe("ok");
@@ -120,6 +121,9 @@ describe("Watchdog CHECK-2: gate_state.json mtime", () => {
     writeTestGateState(tmpDir, {
       last_session_hook_at: new Date(Date.now() - 130_000).toISOString(),
     });
+    // CHECK-2 实际依据 gate_state.json 的 mtime，而非 JSON 字段。
+    const old = new Date(Date.now() - 130_000);
+    utimesSync(join(tmpDir, "gate_state.json"), old, old);
     const result = watchdogModule.checkGateMtime(tmpDir);
     expect(result.status).toBe("warn");
     expect(result.alerts[0]).toContain("gate_state.json");

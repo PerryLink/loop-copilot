@@ -145,6 +145,45 @@ describe("PreToolUse Hook —— G1-G6 决策矩阵", () => {
     expect(resultL3.permissionDecision).toBe("deny");
   });
 
+  it("TC-PT-02b: G4 覆盖 rm 参数顺序/长选项/分号链变体，且不误伤普通目录", async () => {
+    writeStateFile({ ...DEFAULT_LOOP_STATE, safety_mode: "L2" });
+    const { onPreToolUse } = await import("../src/hooks/pre-tool-use.js");
+
+    const catastrophic = [
+      "rm -fr /",
+      "rm -r -f /",
+      "rm --recursive --force /",
+      "rm -R --force /",
+      "rm -rf / --no-preserve-root",
+      "sudo rm -fr /",
+      "echo ok; rm -fr /",
+      "rm -rf /*",
+      "rm -rf ~/",
+      "rm -rf $HOME",
+      "rm -rf ${HOME}/",
+      "rm -rf /home/user/project",
+    ];
+    for (const command of catastrophic) {
+      const result = await onPreToolUse({
+        toolName: "Bash",
+        toolCallId: `tc-pt-02b-${command}`,
+        args: { command },
+        sessionId: "test-session-pt-02b",
+      });
+      expect(result.permissionDecision).toBe("deny");
+    }
+
+    for (const command of ["rm -rf ./dist", "rm -rf /tmp/build-cache"]) {
+      const result = await onPreToolUse({
+        toolName: "Bash",
+        toolCallId: `tc-pt-02b-safe-${command}`,
+        args: { command },
+        sessionId: "test-session-pt-02b",
+      });
+      expect(result.permissionDecision).not.toBe("deny");
+    }
+  });
+
   // ── TC-PT-03: G4 文件变更范围 ──────────────────────────────────────
 
   it("TC-PT-03: G4 文件变更范围——L1 <=3 文件, L2 <=10", async () => {

@@ -7,13 +7,13 @@
  * 等价: bun run build
  */
 
-const entry = "./src/index.ts";
+const entries = ["./src/index.ts", "./src/watchdog.ts"];
 const outdir = "./dist";
 
-console.log(`[build] Compiling ${entry} -> ${outdir}/index.js`);
+console.log(`[build] Compiling ${entries.join(", ")} -> ${outdir}/`);
 
 const result = await Bun.build({
-  entrypoints: [entry],
+  entrypoints: entries,
   outdir,
   target: "bun",
   minify: true,

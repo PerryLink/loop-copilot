@@ -109,15 +109,15 @@ function createAllArtifacts(dataRoot: string) {
   if (!existsSync(artifactsDir)) mkdirSync(artifactsDir, { recursive: true });
 
   const files: Record<string, string> = {
-    "01-requirements.md": "# 需求文档\n\n这是一个需求文档，包含了完整的功能需求描述。\n\n## 功能需求\n- 功能 A\n- 功能 B\n- 功能 C",
-    "02-direction.md": "# 研究方向\n\n本文档描述了技术研究方向，包括候选方案对比。\n\n## 方向 1: TypeScript + Express\n- 优势: 生态成熟\n",
-    "03-solution.md": "# 最终方案\n\n## 架构设计\n- 前端: React + TypeScript\n- 后端: Bun + Elysia\n- 数据库: SQLite\n\n## 接口设计\n- GET /api/users\n- POST /api/users\n- DELETE /api/users/:id\n\n## 实现计划\n分为 3 个迭代进行。",
-    "04-implementation-plan.md": "# 实施计划\n\n## 任务拆分\n- Task 1: 初始化项目\n- Task 2: 实现数据模型\n- Task 3: 实现 API 路由",
+    "01-requirements.md": "# 需求文档\n\n这是一个需求文档，包含了完整的功能需求描述。\n\n## 功能需求\n- 功能 A\n- 功能 B\n- 功能 C\n- 功能 D: 用户认证与权限控制\n- 功能 E: 数据导出\n\n## 非功能需求\n- 响应时间 < 200ms\n- 支持并发 100 用户",
+    "02-direction.md": "# 研究方向\n\n本文档描述了技术研究方向，包括候选方案对比。\n\n## 方向 1: TypeScript + Express\n- 优势: 生态成熟\n- 风险: 依赖版本冲突\n\n## 方向 2: Go + Gin\n- 优势: 性能好\n- 备选方案\n- 结论: 选择 TypeScript + Express",
+    "03-solution.md": "# 最终方案\n\n## 架构设计\n- 前端: React + TypeScript\n- 后端: Bun + Elysia\n- 数据库: SQLite\n\n## 接口设计\n- GET /api/users\n- POST /api/users\n- DELETE /api/users/:id\n\n## 数据模型\n- User: id, name, email\n- Task: id, title, status\n\n## 错误处理\n所有接口统一返回 { code, message, data }。\n\n## 实现计划\n分为 3 个迭代进行。",
+    "04-implementation-plan.md": "# 实施计划\n\n## 任务拆分\n- Task 1: 初始化项目\n- Task 2: 实现数据模型\n- Task 3: 实现 API 路由\n- Task 4: 编写单元测试\n- Task 5: 集成测试与验收\n\n## 里程碑\n3 天内完成核心功能。",
     "05-task-list.json": '{"tasks": [{"id": 1, "name": "init", "status": "done"}, {"id": 2, "name": "model", "status": "done"}]}',
-    "06-code-review.md": "# Code Review\n\n## 发现的问题\n- 问题 1: 已修复\n- 问题 2: 已修复",
-    "07-test-plan.md": "# E2E 测试方案\n\n## 测试用例\n- TC-01: 用户注册\n- TC-02: 用户登录",
-    "08-test-results.json": '{"passed": 10, "failed": 0, "skipped": 0}',
-    "09-issue-list.json": '{"issues": []}',
+    "06-code-review.md": "# Code Review\n\n## 发现的问题\n- 问题 1: 已修复\n- 问题 2: 已修复\n- 问题 3: 缺少输入校验（已修复）\n\n结论: 可以合并。",
+    "07-test-plan.md": "# E2E 测试方案\n\n## 测试用例\n- TC-01: 用户注册\n- TC-02: 用户登录\n- TC-03: 删除用户\n- TC-04: 分页查询\n\n覆盖率目标: 80%",
+    "08-test-results.json": '{"passed": 10, "failed": 0, "skipped": 0, "total": 10, "duration_ms": 1234}',
+    "09-issue-list.json": '{"issues": [], "last_updated": "2026-01-01T00:00:00.000Z"}',
     "10-verification.md": "# 验证报告\n\n## 测试执行\n\n```bash\n$ npm test\n\nPASS  tests/api.test.ts\n  ✓ GET /api/users returns 200 (15ms)\n  ✓ POST /api/users creates user (23ms)\n\nTest Suites: 3 passed, 3 total\nTests:       15 passed, 15 total\n```\n\n## 验证结论\n\n全部测试通过。",
   };
 

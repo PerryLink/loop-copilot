@@ -180,10 +180,11 @@ function parsePureJSON(text: string): SAPState | null {
 
     // 尝试匹配 JSON 对象
     const jsonMatch = trimmed.match(/(\{[\s\S]*\})/);
-    if (!jsonMatch) continue;
+    const jsonText = jsonMatch?.[1];
+    if (!jsonText) continue;
 
     try {
-      const parsed = JSON.parse(jsonMatch[1]);
+      const parsed = JSON.parse(jsonText);
       if (parsed.phase && typeof parsed.cycle === "number") {
         return mapRawToSAPState(parsed);
       }

@@ -73,6 +73,19 @@ describe("StateMachine", () => {
       const reloaded = sm.readState();
       expect(reloaded.progress.updated_at).not.toBe(firstUpdate);
     });
+
+    it("should return isolated default state (no shared DEFAULT_LOOP_STATE pollution)", () => {
+      const sm = new StateMachine(makeConfig());
+      const first = sm.readState();
+      first.progress.cycle = 99;
+      first.issues.active.p0.push(makeIssue("P0"));
+      first.termination.status = "complete";
+
+      const second = sm.readState();
+      expect(second.progress.cycle).toBe(1);
+      expect(second.issues.active.p0).toEqual([]);
+      expect(second.termination.status).toBe("running");
+    });
   });
 
   // ── Phase 转换 ─────────────────────────────────────────
